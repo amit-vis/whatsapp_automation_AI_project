@@ -1,0 +1,495 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [uuid_ossp(map: "uuid-ossp", schema: "extensions"), vector]
+}
+
+model Organization {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  org_id              String                 @unique
+  org_type            String?
+  owner_name          String[]
+  email               String?                @unique
+  org_name            String?
+  phone_number        String                 @unique
+  about_us            String?
+  embedding           Unsupported("vector")?
+  password            String?                // NOTE: bcrypt/argon2 HASH store karo, plaintext kabhi nahi
+  wa_phone_number_id  String?                @unique
+  wa_waba_id          String?
+  wa_access_token     String?                // NOTE: encrypt-at-rest (app-level AES). Plain mat rakho.
+  wa_verify_token     String?
+  wa_connected        Boolean                @default(false)
+  created_at          DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime               @updatedAt @db.Timestamptz(6)
+  about_us_text       String?
+  blockTimestamp      DateTime?              @map("block_timestamp")
+  deactivationReason  String?                @map("deactivation_reason")
+  deleteInputText     String?                @map("delete_input_text")
+  deleteTimeStamp     DateTime?              @map("delete_timestamp")
+  isBlocked           Boolean                @default(false) @map("is_blocked")
+  isDelete            Boolean                @default(false) @map("is_delete")
+  lastLoginAt         DateTime?              @map("last_login_at")
+  isSuggetion         Boolean                @default(false) @map("is_suggetion")
+  appointments        Appointment[]
+  conversations       Conversation[]
+  customers           Customer[]
+  faqs                Faq[]
+  legalties           Legalties[]
+  ProductsAndServices Product[]
+  businessSchedule    BusinessSchedule[]
+  exceptionSchedule   ScheduleException[]
+  bookingSession      BookingSession[]
+  subscription        Subscription[]
+  refreshToken        RefreshToken[]
+  usageLogs  UsageLog[]
+}
+
+model Faq {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  organization_id    String                 @db.Uuid
+  question           String?
+  question_embedding Unsupported("vector")?
+  answer             String?
+  answer_embedding   Unsupported("vector")?
+  created_at         DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime               @updatedAt @db.Timestamptz(6)
+  organization       Organization           @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+
+  @@index([organization_id])
+}
+
+model Legalties {
+  id              String           @id @default(uuid()) @db.Uuid
+  organization_id String           @db.Uuid
+  doc_type        String?
+  answer          String?
+  created_at      DateTime         @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime         @updatedAt @db.Timestamptz(6)
+  answer_text     String?
+  organization    Organization     @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  chunks          LegaltiesChunk[]
+
+  @@index([organization_id])
+}
+
+model LegaltiesChunk {
+  id               String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  legal_id         String                 @db.Uuid
+  answer_embedding Unsupported("vector")?
+  created_at       DateTime               @default(now()) @db.Timestamptz(6)
+  legal            Legalties              @relation(fields: [legal_id], references: [id], onDelete: Cascade)
+
+  @@index([legal_id])
+}
+
+model Customer {
+  id              String         @id @default(uuid()) @db.Uuid
+  organization_id String         @db.Uuid
+  wa_id           String         
+  name            String?
+  created_at      DateTime       @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime       @updatedAt @db.Timestamptz(6)
+  appointments    Appointment[]
+  conversations   Conversation[]
+  organization    Organization   @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+
+  @@unique([organization_id, wa_id])
+}
+
+model Conversation {
+  id              String              @id @default(uuid()) @db.Uuid
+  organization_id String              @db.Uuid
+  customer_id     String              @db.Uuid
+  purpose         ConversationPurpose @default(BUSINESS_ASSISTANT)
+  channel         Channel             @default(WHATSAPP)
+  status          ConversationStatus  @default(ACTIVE)
+  ai_enabled      Boolean             @default(true)
+  summary         String?
+  last_message_at DateTime            @default(now())
+  created_at      DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime            @updatedAt @db.Timestamptz(6)
+  customer        Customer            @relation(fields: [customer_id], references: [id], onDelete: Cascade)
+  organization    Organization        @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  messages        Message[]
+
+  @@index([organization_id, status])
+  @@index([customer_id])
+}
+
+model Message {
+  id              String           @id @default(uuid()) @db.Uuid
+  conversation_id String           @db.Uuid
+  wa_message_id   String?          @unique
+  direction       MessageDirection
+  sender_type     SenderType
+  type            MessageType      @default(TEXT)
+  body            String?
+  media_url       String?
+  media_mime_type String?
+  payload         Json?
+  status          MessageStatus    @default(SENT)
+  created_at      DateTime         @default(now()) @db.Timestamptz(6)
+  conversation    Conversation     @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+
+  @@index([conversation_id, created_at])
+}
+
+model Appointment {
+  id               String            @id @default(uuid()) @db.Uuid
+  organization_id  String            @db.Uuid
+  customer_id      String            @db.Uuid          // ← String? se String. Appointment bina customer ke nahi.
+  product_id       String?           @db.Uuid
+  product          Product?          @relation(fields: [product_id], references: [id])
+  scheduled_at     DateTime
+  status           AppointmentStatus @default(SCHEDULED)
+  notes            String?
+  created_at       DateTime          @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime          @updatedAt @db.Timestamptz(6)
+  customer         Customer          @relation(fields: [customer_id], references: [id])  // ← required
+  organization     Organization      @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+
+  @@index([organization_id, scheduled_at])
+  @@index([customer_id])
+}
+
+model Product {
+  id               String                 @id @default(uuid()) @db.Uuid
+  organization_id  String                 @db.Uuid
+  name             String
+  description      String?
+  description_html String?
+  category         String?
+  price            String?
+  is_available     Boolean                @default(true)
+  created_at       DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime               @updatedAt @db.Timestamptz(6)
+  embedding        Unsupported("vector")?
+  organization     Organization           @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  appointments     Appointment[]
+
+  @@index([organization_id])
+  @@index([embedding])
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+enum ConversationPurpose {
+  BUSINESS_ASSISTANT
+  CUSTOMER_SUPPORT
+}
+
+enum Channel {
+  WHATSAPP
+  WEB_WIDGET
+  EMAIL
+  INSTAGRAM
+}
+
+enum ConversationStatus {
+  ACTIVE
+  CLOSED
+  HANDED_OFF
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum SenderType {
+  CUSTOMER
+  AI
+  HUMAN_AGENT
+  SYSTEM
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  AUDIO
+  VIDEO
+  DOCUMENT
+  LOCATION
+  TEMPLATE
+  INTERACTIVE
+}
+
+enum MessageStatus {
+  PENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+enum Days {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+model ScheduleException {
+  id              String   @id @default(uuid()) @db.Uuid
+  organization_id String   @db.Uuid
+  organization    Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  date            DateTime @db.Date
+  isClosed        Boolean  @default(true)
+  openTime        String?  // agar us din special timing ho
+  closeTime       String?
+
+  @@unique([organization_id, date])
+  @@index([organization_id])
+}
+
+model BusinessSchedule {
+  id              String   @id @default(uuid()) @db.Uuid
+  organization_id String   @db.Uuid
+  organization    Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+
+  dayOfWeek       Int      // 0 = Sunday ... 6 = Saturday
+  isOpen          Boolean  @default(true)
+
+  openTime        String   // "09:00"  -> time-of-day store karo string ya minutes me
+  closeTime       String   // "18:00"
+
+  lunchStart      String?  // "13:00"
+  lunchEnd        String?  // "14:00"
+
+  slotDuration    Int      @default(30) // minutes per appointment
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime @updatedAt @db.Timestamptz(6)
+
+  @@unique([organization_id, dayOfWeek])
+  @@index([organization_id])
+}
+
+enum BookingStep {
+   IDLE
+  AWAITING_DATETIME
+  AWAITING_NOTES
+  AWAITING_CONFIRM
+}
+
+model BookingSession {
+  id               String       @id @default(uuid()) @db.Uuid
+  organization_id  String       @db.Uuid
+  customer_id      String       @db.Uuid
+  step             BookingStep  @default(IDLE)
+  type             String?      // NOTE: general-only flow me unused — hata sakta hai agar kabhi specific nahi aayega
+  datetime         String?      // "YYYY-MM-DD" ya "YYYY-MM-DDTHH:MM"
+  product_id       String?      @db.Uuid    // NOTE: general-only me unused
+  notes            String?      // null = not asked, "" = skipped, text = given
+  is_pending_query String[]     @default([])
+  created_at       DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime     @updatedAt @db.Timestamptz(6)   // ← lazy-expiry isi se
+
+  organization     Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+
+  @@unique([organization_id, customer_id])
+  @@index([organization_id, customer_id])
+}
+
+model UsageLog {
+  id               String       @id @default(uuid()) @db.Uuid
+  organization_id  String       @db.Uuid
+  customer_id      String?      @db.Uuid              // kis customer ki query (optional)
+  conversation_id  String?      @db.Uuid
+
+  service          UsageService                        // GEMINI / WHISPER / EMBEDDING / TTS
+  model            String                              // "gemini-3.5-flash-lite", "whisper-large-v3"
+  queryType        QueryType?                          // BOOKING / GENERAL / PRODUCT / FAQ / TRANSCRIBE
+  operation        String?                             // fine detail, e.g. "check_slot_turn"
+
+  inputTokens      Int          @default(0) @map("input_tokens")
+  outputTokens     Int          @default(0) @map("output_tokens")
+  totalTokens      Int          @default(0) @map("total_tokens")
+
+  // non-token services ke liye (Whisper = audio seconds, TTS = chars)
+  units            Int?                                // seconds ya characters
+  unitType         String?                             // "audio_seconds" | "characters"
+
+  creditsCharged   Int          @default(0) @map("credits_charged")   // isse subscription kata
+  costUsd          Decimal?     @map("cost_usd") @db.Decimal(10, 6)   // actual $ cost (tera)
+
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization     Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+
+  @@index([organization_id, createdAt])
+  @@index([organization_id, service, model])
+  @@index([organization_id, queryType])
+}
+
+enum UsageService {
+  GEMINI
+  WHISPER
+  EMBEDDING
+  TTS
+}
+
+enum QueryType {
+  BOOKING
+  GENERAL
+  PRODUCT
+  FAQ
+  POLICY
+  TRANSCRIBE
+  TTS_REPLY
+}
+
+model RefreshToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  tokenHash  String    @unique @map("token_hash")
+  familyId   String    @map("family_id") @db.Uuid
+  orgId     String    @map("org_id") @db.Uuid
+  user       Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  used       Boolean   @default(false)
+  revoked    Boolean   @default(false)
+  usedAt     DateTime? @map("used_at") @db.Timestamptz(6)
+  userAgent  String?   @map("user_agent")
+  ip         String?   @db.Inet
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([familyId])
+  @@index([orgId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+// ──────────────────────────────────────────
+// ENUMS — hard-coded flags, no magic strings
+// ──────────────────────────────────────────
+
+enum PaymentFlow {
+  IN    // paisa aaya (recharge, free credit, etc.)
+  OUT   // paisa gaya (refund)
+}
+
+enum PaymentType {
+  RECHARGE       // user ne khud pay kiya
+  REFUND         // paisa wapas gaya
+  FREE           // free mein mila (promo/coupon)
+  ACTIVATION_CHARGE
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+enum CreditFlow {
+  IN    // credit mila (recharge, admin, free)
+  OUT   // credit kata (product use kiya)
+}
+
+enum CreditType {
+  USER_RECHARGE    // user ne khud recharge kiya
+  ADMIN_RECHARGE   // admin ne manually diya
+  FREE_CREDIT      // promo/signup bonus
+  USAGE            // SaaS product use kiya → credit kata
+  EXPIRED          // expire ho gaya
+  REFUND           // refund ke time credit adjust hua
+}
+
+enum SubscriptionPlan {
+  FREE
+  BASIC
+  PRO
+  ENTERPRISE
+  SUBSCRIPTION_ACTIVATION
+}
+
+enum PaymentMedium {
+  UPI
+  CREDIT_CARD
+  DEBIT_CARD
+  SYSTEM
+}
+
+// ──────────────────────────────────────────
+// MODELS
+// ──────────────────────────────────────────
+
+model Subscription {
+  id                 String            @id @default(uuid()) @db.Uuid
+  orgId             String            @unique @map("org_id") @db.Uuid
+  organization               Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  plan               SubscriptionPlan  @default(FREE)
+  subscriptionStatus Boolean           @default(false) @map("subscription_status")
+
+  startDate          DateTime?         @map("start_date")
+  endDate            DateTime?         @map("end_date")
+
+  totalCredits       Int               @default(0) @map("total_credits")
+  usedCredits        Int               @default(0) @map("used_credits")
+  remainingCredits   Int               @default(0) @map("remaining_credits")
+
+  totalAmount        Decimal?          @map("total_amount") @db.Decimal(10, 2)
+
+  paymentLogs        PaymentLogs[]
+  creditLogs         CreditLogs[]
+
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("subscriptions")
+}
+
+model PaymentLogs {
+  id               String         @id @default(uuid()) @db.Uuid
+  subscriptionId   String         @map("subscription_id") @db.Uuid
+  subscription     Subscription   @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  amount           Decimal        @db.Decimal(10, 2)
+  paymentFlow      PaymentFlow    @map("payment_flow")       
+  paymentType      PaymentType    @map("payment_type")      
+  paymentStatus    PaymentStatus  @default(PENDING) @map("payment_status") 
+  paymentMedium    PaymentMedium  @map("payment_medium")
+
+  transactionId    String?        @map("transaction_id")   
+  remarks          String?
+
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([subscriptionId])
+  @@map("payment_logs")
+}
+
+model CreditLogs {
+  id                String       @id @default(uuid()) @db.Uuid
+  subscriptionId    String       @map("subscription_id") @db.Uuid
+  subscription      Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  creditCount       Int          @map("credit_count")
+  creditFlow        CreditFlow   @map("credit_flow")        
+  creditType        CreditType   @map("credit_type")          
+
+  balanceBefore     Int          @map("balance_before")        
+  balanceAfter      Int          @map("balance_after")        
+
+  remarks           String?
+  paymentLogId      String?      @map("payment_log_id") @db.Uuid  
+
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([subscriptionId])
+  @@map("credit_logs")
+}
