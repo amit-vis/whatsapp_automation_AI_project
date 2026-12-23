@@ -20,7 +20,7 @@ export const verfyToken = async (req: any, res: any) => {
     const token = req.query["hub.verify_token"];
     const challenge = req.query["hub.challenge"];
 
-    const VERIFY_TOKEN = "Amit@1998";
+    const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN;
 
     if (mode === "subscribe" && token === VERIFY_TOKEN) {
         console.log("webhook verified", challenge, mode);
