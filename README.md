@@ -6,6 +6,7 @@
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Prisma](https://img.shields.io/badge/Prisma-2D3748?logo=prisma&logoColor=white)](https://www.prisma.io/)
 [![WhatsApp](https://img.shields.io/badge/WhatsApp_Cloud_API-25D366?logo=whatsapp&logoColor=white)](https://developers.facebook.com/docs/whatsapp)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
 **Saathi** is a **multi-tenant SaaS** that lets any business run an AI assistant on its own WhatsApp number. The agent answers customer questions about products, services, FAQs and policies, and **books appointments end-to-end** — over both **text and voice**, in **11+ Indian languages** — while keeping every business's data fully isolated.
 
@@ -28,7 +29,7 @@ flowchart TD
     A[Customer on WhatsApp] -->|text / voice / image| B[Meta Webhook]
     B --> C{Message type}
     C -->|audio| D[Whisper STT - Groq]
-    C -->|image/doc| E[Text extraction]
+    C -->|image/doc| E[Text extraction - OCR]
     C -->|text| F[Language detection]
     D --> F
     E --> F
@@ -37,7 +38,7 @@ flowchart TD
     G -->|general| I[General / Support Agent]
     H --> J[Booking Tools - slots, book, update, hold]
     I --> K[RAG Tools - FAQ, policy, product search]
-    J --> L[(PostgreSQL + Prisma)]
+    J --> L[(PostgreSQL + pgvector / Prisma)]
     K --> L
     H --> M[Reply]
     I --> M
@@ -61,7 +62,7 @@ flowchart TD
 ### 📚 RAG (Retrieval-Augmented Generation)
 - **Gemini embeddings** (`gemini-embedding-001`, 768-dim) with separate document/query task types.
 - **Configurable chunking** (chunk size + overlap ratio) for indexing business documents.
-- Vector search over each business's **FAQs, policy documents, and product catalog**, so answers are grounded — the model never invents prices, policies or availability.
+- **pgvector** similarity search over each business's **FAQs, policy documents, and product catalog**, so answers are grounded — the model never invents prices, policies or availability.
 
 ### 🗓️ Stateful Appointment Booking
 - Session-based **state machine** (`IDLE → AWAITING_DATETIME → AWAITING_CONFIRM`) persisted per customer.
@@ -72,7 +73,7 @@ flowchart TD
 ### 🌐 Multilingual & Voice
 - **11+ Indian languages** (Hindi, English, Tamil, Malayalam, Bengali, Gujarati, Kannada, Marathi, Punjabi, Telugu, Odia) with transliteration detection.
 - **Voice in → voice out:** Whisper (`whisper-large-v3`) for speech-to-text, Sarvam AI for text-to-speech with per-language voice personas.
-- **Image / document handling** with safe, privacy-aware rules (never interprets prescriptions, IDs, or personal data).
+- **Image / document handling** (Tesseract OCR) with safe, privacy-aware rules (never interprets prescriptions, IDs, or personal data).
 
 ### 🏢 Multi-Tenancy & Safety
 - Every tool, query and reply is scoped by `organization_id` — complete data isolation between businesses.
@@ -86,41 +87,70 @@ flowchart TD
 | Layer | Technology |
 |-------|-----------|
 | Runtime / Language | Node.js, TypeScript |
-| Architecture | MVC (service layer with modular sub-folders) |
+| Architecture | MVC (routes → controllers → models + service layer) |
 | AI framework | LangChain (agents, tools, middleware) |
 | LLMs | Google Gemini (agents), Groq (router + language detection) |
 | RAG | Gemini embeddings + PostgreSQL / pgvector similarity search |
 | Speech | Groq Whisper (STT), Sarvam AI (TTS) |
+| OCR | Tesseract (image/document text extraction) |
 | Database | PostgreSQL + Prisma ORM |
 | Messaging | Meta WhatsApp Cloud API (Graph API) |
 | Validation | Zod |
 
 ---
 
-## 📁 Project Structure (MVC)
+## 📁 Project Structure
 
 ```
-server/
-├── service/                      # Business/application logic
-│   ├── Aisetup/                  # AI orchestration
-│   │   ├── Aimodel.ts            #   agents + per-turn routing & flow
-│   │   ├── finderAI.ts           #   intent classifier (router LLM)
-│   │   ├── languageAI.ts         #   STT + language detection
-│   │   ├── sarvamAi.ts           #   text-to-speech
-│   │   └── embeddings.ts         #   chunking + embeddings (RAG)
-│   ├── tools/                    # LangChain tools
-│   │   ├── appointmentTool.ts    #   booking / slots / update / hold
-│   │   ├── faqTool.ts, legaltiesTool.ts, productTool.ts
-│   ├── middleware/
-│   │   └── errorHandler.ts       #   tool-error middleware
-│   ├── prompts/                  # System prompts + helpers
-│   ├── logger/                   # Tool-call logging
-│   └── webhook/
-│       ├── whatsapp.ts           #   webhook verify + message pipeline
-│       └── whatsAPI/             #   WhatsApp Graph API calls
-├── model/                        # Data access (Prisma queries)
-├── config/                       # Schemas, schedule validation, helpers
-└── prisma/                       # Prisma schema & migrations
+whatsapp_automation_AI_project/
+├── server/                         # Backend (Node.js + TypeScript, MVC)
+│   ├── config/                     # db, helpers, rate limiter, token, schedule & zod validation
+│   │   ├── db.ts
+│   │   ├── helperFun.ts
+│   │   ├── limitter.ts
+│   │   ├── middleware.ts
+│   │   ├── scheduleValidation.ts
+│   │   ├── token.ts
+│   │   └── zodFunction.ts
+│   ├── routes/                     # Express routes (incl. WhatsApp webhook)
+│   │   ├── index.ts
+│   │   ├── whatsapp.ts
+│   │   ├── faq.ts  ├── legal.ts  ├── organization.ts  └── products.ts
+│   ├── controller/                 # Route controllers
+│   │   ├── faqController.ts
+│   │   ├── legalController.ts
+│   │   ├── organizationController.ts
+│   │   └── productController.ts
+│   ├── model/                      # Data access (Prisma queries)
+│   │   ├── appoitment.ts  ├── customer.ts  ├── faq.ts  ├── legal.ts
+│   │   ├── organization.ts  ├── product.ts  ├── refreshToken.ts  └── subscription.ts
+│   ├── service/                    # Core AI + WhatsApp logic
+│   │   ├── Aisetup/                #   agents, routing, STT, TTS, embeddings
+│   │   │   ├── Aimodel.ts          #     agents + per-turn routing & flow
+│   │   │   ├── finderAI.ts         #     intent classifier (router LLM)
+│   │   │   ├── languageAI.ts       #     STT + language detection
+│   │   │   ├── sarvamAi.ts         #     text-to-speech
+│   │   │   └── embeddings.ts       #     chunking + embeddings (RAG)
+│   │   ├── tools/                  #   LangChain tools
+│   │   │   ├── appointmentTool.ts  ├── faqTool.ts
+│   │   │   ├── legaltiesTool.ts    └── productTool.ts
+│   │   ├── middleware/             #   tool-error middleware
+│   │   │   └── errorHandler.ts
+│   │   ├── prompts/                #   system prompts + helpers
+│   │   ├── logger/                 #   tool-call logging
+│   │   └── webhook/                #   WhatsApp webhook + Graph API
+│   │       ├── whatsapp.ts
+│   │       └── whatsAPI/
+│   ├── locker/                     # Per-conversation serialized processing
+│   │   ├── index.ts  ├── memoryLocker.ts  └── types.ts
+│   ├── prisma/
+│   │   └── schema.prisma
+│   ├── eng.traineddata             # Tesseract OCR data
+│   ├── server.ts                   # App entry
+│   ├── prisma7.config.ts
+│   ├── package.json
+│   └── tsconfig.json
+└── whatsappclient/                 # Frontend (in development)
 ```
 
 ---
@@ -129,7 +159,7 @@ server/
 
 ### Prerequisites
 - Node.js >= 18
-- PostgreSQL
+- PostgreSQL (with the `pgvector` extension)
 - A Meta WhatsApp Cloud API app (phone number ID + access token)
 - API keys: Google Gemini, Groq, Sarvam AI
 
@@ -137,7 +167,7 @@ server/
 
 ```bash
 git clone https://github.com/amit-vis/whatsapp_automation_AI_project.git
-cd whatsapp_automation_AI_project
+cd whatsapp_automation_AI_project/server
 
 npm install
 
@@ -169,7 +199,7 @@ GROK_API_KEY=
 SARVAM_API_KEY=
 ```
 
-> ⚠️ **Before making this repo public:** the WhatsApp verify token is currently hardcoded in `whatsapp.ts` — move it to an env var. Make sure no API keys or `.env` are in the code or git history (rotate any that were ever committed).
+> ⚠️ **Security:** the WhatsApp verify token is currently hardcoded in the webhook handler — move it to an env var. Make sure no API keys or `.env` are in the code or git history (rotate any that were ever committed).
 
 ---
 
@@ -198,4 +228,4 @@ The **AI backend** (agents, tools, RAG, booking flow, WhatsApp + voice pipeline,
 
 ## 📄 License
 
-[Choose one — e.g., MIT. Add a LICENSE file if you make the repo public.]
+MIT License — see [LICENSE](./LICENSE).
